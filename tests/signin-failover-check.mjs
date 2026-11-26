@@ -152,7 +152,7 @@ try {
 			const production = runInNewContext(`${executable}\n;({multiSub, formatPoolStatusLines});`, {
 				...fs, ...path, ...signin, ...refusal, ...quotaState, ...accountPolicy, ...quotaRouting, ...anthropicQuota,
 				...limits, ...reset, ...fallback, ...countdown, ...subsLimits, ...envAllowed, ...fallbackReturn, ...poolModels, isRetryableAssistantError,
-				Type: { Object: p => p, Optional: p => p, Boolean: () => ({}), String: () => ({}) }, ...codexImage, getAgentDir: () => temp,
+				Type: { Object: p => p, Optional: p => p, Boolean: () => ({}), String: () => ({}), Array: () => ({}) }, ...codexImage, getAgentDir: () => temp,
 				readStoredCredential: (provider) => creds[provider],
 				builtinProviders: () => [], getModels: () => [model],
 				process: { env: {}, pid: process.pid }, Buffer, URL, Headers, AbortController, AbortSignal, Date, console,

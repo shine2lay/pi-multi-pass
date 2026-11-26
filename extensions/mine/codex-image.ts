@@ -2,11 +2,17 @@
 // the openai-codex ChatGPT sign-in (no API key), the image saved inside the chat folder.
 // Security checks C1-C8 (rm-40fbea49) are named where they apply. No pi imports: pi's auth
 // calls come in through CodexImageHost, so plain node tests this file with a fake fetch.
+// Ops #1093: optional reference `images` (fenced in codex-image-inputs.ts) go to /images/edits.
 import { lstatSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
-import { dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, extname, join, relative, resolve } from "node:path";
+import { detectImageMime, inside, MAX_REFERENCE_IMAGES, readReferenceImages } from "./codex-image-inputs.ts";
 
-/** C2: one exact HTTPS constant; no setting, flag or variable can change host or path. */
+export { detectImageMime } from "./codex-image-inputs.ts";
+
+/** C2: two exact HTTPS constants; no setting, flag or variable can change host or path. */
 export const CODEX_IMAGE_ENDPOINT = "https://chatgpt.com/backend-api/codex/images/generations";
+/** Ops #1093: with reference images (openai/codex ImageEditRequest). */
+export const CODEX_IMAGE_EDITS_ENDPOINT = "https://chatgpt.com/backend-api/codex/images/edits";
 export const CODEX_IMAGE_PROVIDER = "openai-codex";
 export const CODEX_IMAGE_TIMEOUT_MS = 180_000;
 export const MAX_IMAGE_BYTES = 32 * 1024 * 1024;
@@ -29,6 +35,8 @@ export interface CodexImageParams {
 	background?: string;
 	outputFormat?: string;
 	path?: string;
+	/** 1-6 reference image paths inside the chat folder (PNG / JPEG / WebP). */
+	images?: string[];
 }
 
 export interface CodexImageAuth {
@@ -57,6 +65,8 @@ export interface CodexImageResult {
 	reportedModel?: string;
 	size: string;
 	quality: string;
+	/** Number of reference images sent (0 = text-only). Never the images themselves (C6). */
+	referenceCount: number;
 }
 
 function pick(name: string, value: string | undefined, allowed: readonly string[], fallback: string): string {
@@ -69,7 +79,9 @@ function pick(name: string, value: string | undefined, allowed: readonly string[
 export function scrubSecrets(text: string, secrets: (string | undefined)[] = []): string {
 	let out = text;
 	for (const secret of secrets) if (secret && secret.length >= 4) out = out.split(secret).join("[redacted]");
-	out = out.replace(/Bearer\s+[^\s"',}]+/gi, "Bearer [redacted]")
+	out = out.replace(/data:[A-Za-z0-9.+/-]*;base64,[A-Za-z0-9+/=_-]*/g, "[redacted]") // an echoed reference image
+		.replace(/[A-Za-z0-9+/]{40,}={0,2}/g, "[redacted]")
+		.replace(/Bearer\s+[^\s"',}]+/gi, "Bearer [redacted]")
 		.replace(/eyJ[A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]*)*/g, "[redacted]")
 		.replace(/[A-Za-z0-9_-]{20,}/g, "[redacted]");
 	const bytes = Buffer.from(out, "utf8");
@@ -89,20 +101,7 @@ function accountIdOf(token: string): string | undefined {
 	}
 }
 
-export function detectImageMime(bytes: Uint8Array): string | undefined {
-	const b = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-	if (b.length >= 8 && b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "image/png";
-	if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "image/jpeg";
-	if (b.length >= 12 && b.toString("latin1", 0, 4) === "RIFF" && b.toString("latin1", 8, 12) === "WEBP") return "image/webp";
-	return undefined;
-}
-
 const EXTENSIONS: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" };
-
-function inside(root: string, target: string): boolean {
-	const rel = relative(root, target);
-	return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel) && rel.split(sep)[0] !== "..");
-}
 
 const outsideError = () => new Error("Image path must be inside the chat's working folder.");
 
@@ -200,6 +199,9 @@ export async function generateCodexImage(params: CodexImageParams, host: CodexIm
 	if (background === "transparent" && outputFormat === "jpeg") {
 		throw new Error("background \"transparent\" needs png or webp; jpeg has no transparency.");
 	}
+	// Ops #1093 (C4-read, C5): every reference is fenced and read before the sign-in or any request.
+	const references = readReferenceImages(host.cwd, params.images);
+	const endpoint = references.length > 0 ? CODEX_IMAGE_EDITS_ENDPOINT : CODEX_IMAGE_ENDPOINT;
 	if (host.signal?.aborted) throw new Error("Image request cancelled before it was sent.");
 	// C3: the ChatGPT OAuth sign-in only. An API key is never used, so nothing is billed per call.
 	if (host.auth.credentialType() !== "oauth") {
@@ -211,11 +213,12 @@ export async function generateCodexImage(params: CodexImageParams, host: CodexIm
 	let accountId = accountIdOf(token);
 	if (!accountId) throw new Error("The openai-codex sign-in has no ChatGPT account id; sign in again.");
 
-	const body: Record<string, string> = { prompt, model };
+	const body: Record<string, unknown> = { prompt, model };
 	if (size !== "auto") body.size = size;
 	if (quality !== "auto") body.quality = quality;
 	if (background !== "auto") body.background = background;
 	if (outputFormat !== "png") body.output_format = outputFormat;
+	if (references.length > 0) body.images = references;
 	const payload = JSON.stringify(body);
 	const timeoutMs = host.timeoutMs ?? CODEX_IMAGE_TIMEOUT_MS;
 	const timer = new AbortController();
@@ -223,7 +226,7 @@ export async function generateCodexImage(params: CodexImageParams, host: CodexIm
 	const clock = setTimeout(() => { timedOut = true; timer.abort(); }, timeoutMs);
 	const signal = host.signal ? AbortSignal.any([timer.signal, host.signal]) : timer.signal;
 	const secrets = () => [token, accountId];
-	const send = (bearer: string, account: string) => host.fetch(CODEX_IMAGE_ENDPOINT, {
+	const send = (bearer: string, account: string) => host.fetch(endpoint, {
 		method: "POST",
 		redirect: "error", // C2: a 3xx can never carry the Bearer token to another host.
 		signal,
@@ -289,6 +292,7 @@ export async function generateCodexImage(params: CodexImageParams, host: CodexIm
 			requestedModel: model, reportedModel: reported,
 			size: typeof reply?.size === "string" ? reply.size.slice(0, 20) : size,
 			quality: typeof reply?.quality === "string" ? reply.quality.slice(0, 20) : quality,
+			referenceCount: references.length,
 		};
 	} finally {
 		clearTimeout(clock);
@@ -298,13 +302,15 @@ export async function generateCodexImage(params: CodexImageParams, host: CodexIm
 /** C6: metadata only; never the image bytes or the raw reply. */
 export function formatCodexImageText(result: CodexImageResult): string {
 	const served = result.reportedModel ? `, served by ${result.reportedModel}` : "";
-	return `Saved image to ${result.displayPath} (${result.byteCount} bytes, ${result.mimeType}, ${result.requestedModel}${served}, size ${result.size}, quality ${result.quality}).`;
+	const refs = result.referenceCount > 0 ? `, ${result.referenceCount} reference image${result.referenceCount === 1 ? "" : "s"}` : "";
+	return `Saved image to ${result.displayPath} (${result.byteCount} bytes, ${result.mimeType}, ${result.requestedModel}${served}, size ${result.size}, quality ${result.quality}${refs}).`;
 }
 
 interface TypeBuilder {
 	Object(properties: Record<string, unknown>): unknown;
 	Optional(schema: unknown): unknown;
 	String(options?: Record<string, unknown>): unknown;
+	Array(items: unknown, options?: Record<string, unknown>): unknown;
 }
 
 export type CodexImageToolHost = Omit<CodexImageHost, "cwd" | "signal"> & { quota?(signal?: AbortSignal): Promise<unknown> };
@@ -320,11 +326,16 @@ export function codexImageTool(Type: TypeBuilder, hostFor: (ctx: any) => CodexIm
 		parameters: Type.Object({
 			prompt: Type.String({ maxLength: MAX_PROMPT_CHARS, description: "Image description." }),
 			model: choice(CODEX_IMAGE_MODELS, "Image model. Default gpt-image-2."),
-			size: choice(CODEX_IMAGE_SIZES, "Image size. Default auto."),
-			quality: choice(CODEX_IMAGE_QUALITIES, "Quality. Default auto."),
+			size: choice(CODEX_IMAGE_SIZES, "Image size, a hint: the subscription server normalizes it (often an auto aspect bucket such as 1199x1312); the result reports the size served. Default auto."),
+			quality: choice(CODEX_IMAGE_QUALITIES, "Quality, a hint: the subscription server normalizes it (usually low or medium even when high is asked; only the paid API honors high); the result reports the quality served. Default auto."),
 			background: choice(CODEX_IMAGE_BACKGROUNDS, "Background. transparent needs png or webp. Default auto."),
 			outputFormat: choice(CODEX_IMAGE_FORMATS, "File format. Default png."),
 			path: Type.Optional(Type.String({ description: "File or folder inside the working folder. A path with an extension is a file (never overwritten); otherwise a folder." })),
+			images: Type.Optional(Type.Array(Type.String(), {
+				minItems: 1,
+				maxItems: MAX_REFERENCE_IMAGES,
+				description: "Reference images to keep a character or scene consistent: 1-6 PNG, JPEG or WebP files inside the working folder (no symlinks; at most 20 MiB each, 50 MiB in all), in order. Sends an image edit instead of a new generation.",
+			})),
 		}),
 		async execute(_toolCallId: string, params: CodexImageParams, signal: AbortSignal | undefined, _onUpdate: unknown, ctx: any) {
 			const { quota, ...host } = hostFor(ctx);

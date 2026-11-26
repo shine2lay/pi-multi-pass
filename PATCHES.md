@@ -137,7 +137,7 @@ These are historical removed paths, not live source references.
 [Complete entry](docs/patches/row-failover.md).
 
 ### codex-image  ·  status: local
-[Complete entry](docs/patches/codex-image.md).
+[Complete entry](docs/patches/codex-image.md): text and reference image generation (`/images/edits`, Ops #1093); quality/size are server-normalized hints.
 
 ### qa-testing-page  ·  status: local (never upstream)
 **Why:** the owner's testing standard (QA #156, 2026-11-14): every repo carries one testing page that

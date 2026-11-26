@@ -117,7 +117,7 @@ try {
 		return runInNewContext(`${executable}\n;({ limitsHost, PROVIDER_TEMPLATES, PROVIDER_QUOTA_CHECKERS, multiSub });`, {
 			...fs, ...path, ...signin, ...refusal, ...quotaState, ...accountPolicy, ...quotaRouting, ...anthropicQuota,
 			...limits, ...reset, ...modelFallback, ...countdown, ...subs, ...envAllowed, ...fallback, ...external, ...poolModels,
-			Type: { Object: p => p, Optional: p => p, Boolean: () => ({}), String: () => ({}) }, ...codexImage, getAgentDir: () => dir,
+			Type: { Object: p => p, Optional: p => p, Boolean: () => ({}), String: () => ({}), Array: () => ({}) }, ...codexImage, getAgentDir: () => dir,
 			readStoredCredential: p => creds[p], builtinProviders: () => [], getModels: () => [],
 			process: { env: {}, pid: process.pid }, Buffer, URL, Headers, AbortController, AbortSignal, Date, console,
 			fetch: fetchImpl,

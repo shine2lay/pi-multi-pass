@@ -89,7 +89,7 @@ try {
 			const production = runInNewContext(`${executable}\n;({multiSub});`, {
 				...fs, ...path, ...envAllowed, ...fallbackReturn, ...signin, ...refusal, ...quotaState, ...accountPolicy, ...quotaRouting,
 				...anthropicQuota, ...limits, ...reset, ...fallback, ...countdown, ...subsLimits, ...poolModels, isRetryableAssistantError,
-				Type: { Object: p => p, Optional: p => p, Boolean: () => ({}), String: () => ({}) }, ...codexImage, getAgentDir: () => temp,
+				Type: { Object: p => p, Optional: p => p, Boolean: () => ({}), String: () => ({}), Array: () => ({}) }, ...codexImage, getAgentDir: () => temp,
 				readStoredCredential: (provider) => creds[provider],
 				builtinProviders: () => [], getModels: (provider) => provider === "openai-codex" ? [{ id: "gpt-6.1-sol" }] : [model],
 				process: { env: {}, pid: process.pid }, Buffer, URL, Headers, AbortController, AbortSignal, Date, console,

@@ -135,7 +135,7 @@ export async function chainFolder({ sources, config, quotaMembers, builtin, regi
 			...fs, ...path, ...signin, ...refusal, ...quotaState, ...accountPolicy, ...quotaRouting, ...anthropicQuota,
 			...limits, ...reset, ...modelFallback, ...countdown, ...subsLimits, ...envAllowed, ...sources.returnMod, ...antigravityLimits,
 			...(sources.poolModelsMod ?? poolModels), isRetryableAssistantError,
-			Type: { Object: p => p, Optional: p => p, Boolean: () => ({}), String: () => ({}) }, ...codexImage, getAgentDir: () => temp,
+			Type: { Object: p => p, Optional: p => p, Boolean: () => ({}), String: () => ({}), Array: () => ({}) }, ...codexImage, getAgentDir: () => temp,
 			readStoredCredential: (provider) => creds[provider],
 			builtinProviders: () => [], getModels: (provider) => (builtin[provider] ?? []).map((id) => ({ provider, id })),
 			process: { env: {}, pid: process.pid }, Buffer, URL, Headers, AbortController, AbortSignal, Date,

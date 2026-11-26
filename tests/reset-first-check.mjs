@@ -122,7 +122,7 @@ try {
     ...fs, ...path, ...modelFallback, ...reset, ...limits, ...quotaState, ...quotaPolicy, ...quotaRouting, ...anthropicQuota,
     ...resetCountdown, ...subsLimits, ...refusal, ...signin, ...envAllowed, ...fallbackReturn, ...poolModels, isRetryableAssistantError,
     Type: { Object: (properties) => ({ type: "object", properties }), Boolean: () => ({ type: "boolean" }), Optional: (schema) => schema,
-      String: (options) => ({ type: "string", ...options }) }, ...codexImage,
+      String: (options) => ({ type: "string", ...options }), Array: (items, options) => ({ type: "array", items, ...options }) }, ...codexImage,
     getAgentDir: () => temp, builtinProviders: () => [],
     getModels: () => ["claude-fable-5-1", "claude-opus-5", modelId, "gpt-5.5"].map((id) => ({ id })),
     process: { env: {} }, Buffer, URL, Headers, AbortController, AbortSignal, console,

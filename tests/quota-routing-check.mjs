@@ -192,7 +192,7 @@ try {
   const production = runInNewContext(`${executable}\n;({multiSub});`, {
     ...fs, ...path, ...qs, ...policy, ...routing, ...anthropic, ...limits, ...reset, ...fallback, ...countdown, ...subsLimits, ...refusal, ...signin, ...envAllowed, ...fallbackReturn,
     ...poolModels, isRetryableAssistantError,
-    Type: { Object: p => p, Optional: p => p, Boolean: () => ({}), String: () => ({}) }, ...codexImage, getAgentDir: () => temp,
+    Type: { Object: p => p, Optional: p => p, Boolean: () => ({}), String: () => ({}), Array: () => ({}) }, ...codexImage, getAgentDir: () => temp,
     builtinProviders: () => [], getModels: () => ["model-alpha", "model-beta", "model-gamma"].map(id => ({ id })),
     process: { env: {} }, Buffer, URL, Headers, AbortController, AbortSignal, Date, console,
     fetch: async (url, options) => {

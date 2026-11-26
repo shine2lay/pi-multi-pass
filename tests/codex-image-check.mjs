@@ -4,6 +4,8 @@
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import * as img from "../extensions/mine/codex-image.ts";
@@ -53,7 +55,7 @@ assert.equal(img.CODEX_IMAGE_ENDPOINT, "https://chatgpt.com/backend-api/codex/im
 const moduleSource = fs.readFileSync(path.join(root, "extensions/mine/codex-image.ts"), "utf8");
 assert.doesNotMatch(moduleSource, /api\.openai\.com\/v1|process\.env|auth\.json/, "no API host, env override or auth.json read");
 assert.doesNotMatch(moduleSource, /from\s+["'](?!node:|\.\/)/, "0 external deps, 0 pi imports");
-assert.ok(moduleSource.split("\n").length <= 350, "codex-image.ts stays <= 350 lines");
+assert.ok(moduleSource.split("\n").length <= 400, "codex-image.ts stays <= 400 lines");
 
 // Success: headers, body, redirect fence, default folder 0700, metadata-only result (C1, C2, C4, C6).
 {
@@ -257,7 +259,7 @@ for (const response of [new Response("bad gateway", { status: 502 }), new Respon
 // Tool wiring: parameters schema, metadata-only content (C6), quota attached; multi-sub registers it.
 {
   const Type = { Object: (properties) => ({ type: "object", properties }), Optional: (schema) => ({ ...schema, optional: true }),
-    String: (options) => ({ type: "string", ...options }) };
+    String: (options) => ({ type: "string", ...options }), Array: (items, options) => ({ type: "array", items, ...options }) };
   const w = world({ responses: [ok(reply(PNG))] });
   const tool = img.codexImageTool(Type, () => ({ ...w.host, quota: async () => ({ provider: "openai-codex", status: "available", windows: [{ name: "7d", usedPercent: 3 }] }) }));
   assert.equal(tool.name, "generate_codex_image");
@@ -283,4 +285,147 @@ for (const response of [new Response("bad gateway", { status: 502 }), new Respon
   assert.doesNotMatch(host, /auth\.json|readFileSync|writeFile/, "never reads or writes auth.json");
 }
 
-console.log("codex-image: pinned endpoint, OAuth-only fence, path/wx fence, caps, scrubbing, no post-dispatch retry, tool wiring passed");
+// Ops #1093: reference images go to the second pinned constant /images/edits as data URLs, in order.
+const MiB = 1024 * 1024;
+const refPng = () => Buffer.concat([PNG.subarray(0, 8), randomBytes(3000)]);
+const refJpeg = () => Buffer.concat([JPEG.subarray(0, 4), randomBytes(2000)]);
+const refWebp = () => Buffer.concat([WEBP.subarray(0, 16), randomBytes(1000)]);
+const dataUrl = (mime, bytes) => `data:${mime};base64,${bytes.toString("base64")}`;
+const slices = (bytes) => { const b = bytes.toString("base64"); return [b.slice(0, 24), b.slice(500, 524), b.slice(-24)]; };
+const sparse = (file, head, size) => { fs.writeFileSync(file, head); fs.truncateSync(file, size); };
+assert.equal(img.CODEX_IMAGE_EDITS_ENDPOINT, "https://chatgpt.com/backend-api/codex/images/edits");
+const inputsSource = fs.readFileSync(path.join(root, "extensions/mine/codex-image-inputs.ts"), "utf8");
+assert.doesNotMatch(inputsSource, /process\.env|auth\.json|https?:\/\//, "inputs: no env, no auth.json, no host");
+assert.doesNotMatch(inputsSource, /from\s+["'](?!node:|\.\/)/, "inputs: 0 external deps, 0 pi imports");
+assert.ok(inputsSource.split("\n").length <= 400, "codex-image-inputs.ts stays <= 400 lines");
+{
+  const w = world({ responses: [ok(reply(PNG, { quality: "medium", size: "1199x1312" }))] });
+  const [a, b, c] = [refPng(), refJpeg(), refWebp()];
+  fs.mkdirSync(path.join(w.cwd, "refs"));
+  fs.writeFileSync(path.join(w.cwd, "refs", "a.png"), a);
+  fs.writeFileSync(path.join(w.cwd, "refs", "b.jpg"), b);
+  fs.writeFileSync(path.join(w.cwd, "refs", "c.webp"), c);
+  const result = await run(w, { images: ["refs/c.webp", "refs/a.png", path.join(w.cwd, "refs", "b.jpg")], model: "gpt-image-2.6-sunburst", quality: "high" });
+  assert.equal(w.calls.length, 1);
+  const [{ url, init }] = w.calls;
+  assert.equal(url, "https://chatgpt.com/backend-api/codex/images/edits");
+  assert.equal(init.redirect, "error", "edits: a 3xx can never carry the Bearer token elsewhere");
+  assert.equal(new Headers(init.headers).get("authorization"), `Bearer ${TOKEN}`);
+  assert.deepEqual(JSON.parse(init.body), { prompt: "a red fox", model: "gpt-image-2.6-sunburst", quality: "high",
+    images: [{ image_url: dataUrl("image/webp", c) }, { image_url: dataUrl("image/png", a) }, { image_url: dataUrl("image/jpeg", b) }] });
+  assert.equal(result.referenceCount, 3);
+  assert.equal(result.quality, "medium", "the server's normalized quality is reported, not the requested one");
+  assert.equal(result.size, "1199x1312");
+  const shown = JSON.stringify(result) + img.formatCodexImageText(result);
+  for (const s of [...slices(a), ...slices(b), ...slices(c)]) assert.ok(!shown.includes(s), "C6: no reference bytes in the result");
+  assert.match(img.formatCodexImageText(result), /3 reference images/);
+  // Text-only stays on /images/generations with no images key.
+  const plain = world({ responses: [ok(reply(PNG))] });
+  const plainResult = await run(plain, {});
+  assert.equal(plain.calls[0].url, "https://chatgpt.com/backend-api/codex/images/generations");
+  assert.equal("images" in JSON.parse(plain.calls[0].init.body), false);
+  assert.equal(plainResult.referenceCount, 0);
+  // Six is the ceiling; one file may be exactly 20 MiB.
+  const six = world({ responses: [ok(reply(PNG))] });
+  sparse(path.join(six.cwd, "big.png"), PNG, 20 * MiB);
+  for (let n = 1; n <= 5; n++) fs.writeFileSync(path.join(six.cwd, `r${n}.png`), refPng());
+  await run(six, { images: ["big.png", "r1.png", "r2.png", "r3.png", "r4.png", "r5.png"] });
+  assert.equal(JSON.parse(six.calls[0].init.body).images.length, 6);
+}
+
+// Ops #1093 (C4-read, C5): every reference is fenced before any token read or request.
+{
+  const outside = fs.mkdtempSync(path.join(tmpdir(), "codex-image-ref-outside-"));
+  fs.writeFileSync(path.join(outside, "x.png"), refPng());
+  const secret = "OPENAI_API_KEY=sk-proj-verysecretvalue-1234567890\n";
+  const cases = [
+    [[], /1 to 6|at least one/i],
+    [Array.from({ length: 7 }, () => "ok.png"), /at most 6|1 to 6/i],
+    ["ok.png", /list|array/i],
+    [[42], /path/i],
+    [[""], /path/i],
+    [["../x.png"], /inside/i],
+    [["/etc/passwd"], /inside/i],
+    [[path.join(outside, "x.png")], /inside/i],
+    [["out/x.png"], /inside/i],
+    [["link.png"], /symlink|regular file/i],
+    [["dir"], /regular file/i],
+    [["fifo.png"], /regular file/i],
+    [["missing.png"], /not found|does not exist/i],
+    [["huge.png"], /20 MiB/],
+    [["t1.png", "t2.png", "t3.png"], /50 MiB/],
+    [["secret.png"], /PNG, JPEG or WebP/],
+    [["ok.png", "config.json.png"], /PNG, JPEG or WebP/],
+  ];
+  for (const [images, pattern] of cases) {
+    const w = world({ responses: [ok(reply(PNG))] });
+    fs.writeFileSync(path.join(w.cwd, "ok.png"), refPng());
+    fs.symlinkSync(path.join(w.cwd, "ok.png"), path.join(w.cwd, "link.png"));
+    fs.symlinkSync(outside, path.join(w.cwd, "out"));
+    fs.mkdirSync(path.join(w.cwd, "dir"));
+    execFileSync("mkfifo", [path.join(w.cwd, "fifo.png")]);
+    sparse(path.join(w.cwd, "huge.png"), PNG, 20 * MiB + 1);
+    for (const n of [1, 2, 3]) sparse(path.join(w.cwd, `t${n}.png`), PNG, 17 * MiB);
+    fs.writeFileSync(path.join(w.cwd, "secret.png"), secret);
+    fs.writeFileSync(path.join(w.cwd, "config.json.png"), JSON.stringify({ token: "sk-proj-verysecretvalue-1234567890" }));
+    await assert.rejects(run(w, { images }), (error) => {
+      assert.match(String(error.message), pattern, `${JSON.stringify(images).slice(0, 60)}`);
+      assert.ok(!String(error.message).includes("verysecretvalue"), "refusal never echoes file contents");
+      return true;
+    });
+    assert.equal(w.calls.length, 0, `refused before network: ${JSON.stringify(images).slice(0, 60)}`);
+    assert.deepEqual(w.tokenCalls, [], "refused before the sign-in is even read");
+  }
+  assert.deepEqual(fs.readdirSync(outside), ["x.png"], "nothing created outside");
+}
+
+// Ops #1093 (C1, C2, C5 on /images/edits): an echoed data URL and the token are scrubbed; no retry after send.
+{
+  const a = refPng();
+  const echo = `{"error":"bad image","auth":"Bearer ${TOKEN}","raw":"${a.toString("base64").slice(200, 900)}","echo":"${dataUrl("image/png", a)}"}`;
+  const w = world({ responses: [new Response(echo, { status: 400 }), ok(reply(PNG))] });
+  fs.writeFileSync(path.join(w.cwd, "a.png"), a);
+  await assert.rejects(run(w, { images: ["a.png"] }), (error) => {
+    const text = String(error.message);
+    assert.match(text, /HTTP 400/);
+    for (const s of [TOKEN, ACCOUNT, "eyJ", "data:image/png;base64,iVBOR", ...slices(a), a.toString("base64").slice(300, 324)]) {
+      assert.ok(!text.includes(s), `scrubbed: ${s.slice(0, 16)}`);
+    }
+    return true;
+  });
+  assert.equal(w.calls.length, 1);
+  const r = world({ responses: [() => { throw new TypeError("fetch failed: unexpected redirect"); }, ok(reply(PNG))] });
+  fs.writeFileSync(path.join(r.cwd, "a.png"), a);
+  await refused(run(r, { images: ["a.png"] }), /redirect|not retried/i);
+  assert.equal(r.calls.length, 1, "redirect error on edits makes no second request");
+  assert.equal(r.calls[0].init.redirect, "error");
+}
+
+// Ops #1093: tool schema and docs carry images and the server-side quality/size normalization.
+{
+  const Type = { Object: (properties) => ({ type: "object", properties }), Optional: (schema) => ({ ...schema, optional: true }),
+    String: (options) => ({ type: "string", ...options }), Array: (items, options) => ({ type: "array", items, ...options }) };
+  const w = world({ responses: [ok(reply(PNG))] });
+  const a = refPng();
+  fs.writeFileSync(path.join(w.cwd, "a.png"), a);
+  const tool = img.codexImageTool(Type, () => ({ ...w.host }));
+  const props = tool.parameters.properties;
+  assert.equal(props.images.type, "array");
+  assert.equal(props.images.minItems, 1);
+  assert.equal(props.images.maxItems, 6);
+  assert.equal(props.images.optional, true);
+  assert.match(props.images.description, /reference/i);
+  assert.match(props.quality.description, /server|normaliz/i);
+  assert.match(props.size.description, /server|normaliz/i);
+  const out = await tool.execute("call-3", { prompt: "same fox, new pose", images: ["a.png"] }, undefined, undefined, { cwd: w.cwd });
+  assert.equal(w.calls[0].url, img.CODEX_IMAGE_EDITS_ENDPOINT);
+  assert.equal(out.details.referenceCount, 1);
+  const dump = JSON.stringify(out);
+  for (const s of slices(a)) assert.ok(!dump.includes(s), "C6: no reference bytes in content or details");
+  assert.doesNotMatch(dump, /data:image|b64_json/);
+  const doc = fs.readFileSync(path.join(root, "docs/patches/codex-image.md"), "utf8");
+  for (const needle of ["/backend-api/codex/images/edits", "openai/codex#28723", "20 MiB", "50 MiB", "magic bytes"]) assert.ok(doc.includes(needle), `doc: ${needle}`);
+  assert.match(fs.readFileSync(path.join(root, "PATCHES.md"), "utf8"), /codex-image[^\n]*\n[^\n]*reference image/i);
+}
+
+console.log("codex-image: pinned endpoint, OAuth-only fence, path/wx fence, caps, scrubbing, no post-dispatch retry, tool wiring, reference images (edits) passed");

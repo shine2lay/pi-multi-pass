@@ -202,7 +202,7 @@ try {
       const production = runInNewContext(`${executable}\n;({multiSub, loadEffectiveConfig, normalizeMultiPassConfig});`, {
         ...fs, ...path, ...refusal, ...signin, ...quotaState, ...accountPolicy, ...quotaRouting, ...anthropicQuota,
         ...limits, ...reset, ...fallback, ...countdown, ...subsLimits, ...envAllowed, ...fallbackReturn, ...poolModels,
-        Type: { Object: p => p, Optional: p => p, Boolean: () => ({}), String: () => ({}) }, ...codexImage, getAgentDir: () => temp,
+        Type: { Object: p => p, Optional: p => p, Boolean: () => ({}), String: () => ({}), Array: () => ({}) }, ...codexImage, getAgentDir: () => temp,
         builtinProviders: () => [], getModels: () => [{ id: source.id }, { id: target.id }],
         process: { env: {} }, Buffer, URL, Headers, AbortController, AbortSignal, Date, console,
         fetch: globalThis.fetch,
