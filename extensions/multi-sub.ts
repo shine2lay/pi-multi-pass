@@ -65,6 +65,9 @@ import {
 import type { OAuthCredentials, OAuthLoginCallbacks } from "@earendil-works/pi-ai/oauth";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { isRetryableAssistantError } from "@earendil-works/pi-ai"; // mine/chatgpt-limit-continue
+import { formatUserAgent } from "@earendil-works/pi-ai"; // mine/codex-image
+// mine/codex-image: generate_codex_image through the openai-codex ChatGPT sign-in (PATCHES.md)
+import { CODEX_IMAGE_PROVIDER, codexImageTool, type CodexImageToolHost } from "./mine/codex-image.ts";
 import {
 	Container,
 	Key,
@@ -101,6 +104,7 @@ import {
 	googleModelLimits,
 	unavailableLimits,
 	formatModelLimits,
+	limitsTarget,
 	type ModelLimitsData,
 } from "./mine/current-model-limits.ts";
 import { withResetCountdown } from "./mine/reset-countdown.ts";
@@ -1427,6 +1431,29 @@ function collectQuotaAccounts(ctx: ExtensionContext): QuotaAccount[] {
 /** mine/subs-limits: the shared readings file, in pi-multi-pass's own data folder. */
 function limitsFile(): string {
 	return join(getAgentDir(), "multi-pass-quota", LIMITS_FILE_NAME);
+}
+
+/**
+ * mine/codex-image: pi's side of generate_codex_image. The sign-in is read and refreshed only by pi
+ * (`getProviderAuth`; a forced refresh after a 401 goes through limitsHost's locked refresh). Never
+ * touches the credentials file; the token goes only into the request's Authorization header.
+ */
+function codexImageHost(ctx: ExtensionContext, poolManager: PoolManager): CodexImageToolHost {
+	const provider = CODEX_IMAGE_PROVIDER;
+	return {
+		userAgent: formatUserAgent(),
+		fetch: (input, init) => fetch(input, init),
+		auth: {
+			credentialType: () => (getAuthStorage(ctx).get(provider) as { type?: string } | undefined)?.type,
+			token: async (force) => {
+				if (force) await limitsHost(() => ctx.modelRegistry).refresh?.(provider, true).catch(() => undefined);
+				const result = await ctx.modelRegistry.getProviderAuth(provider);
+				const key = (result as { auth?: { apiKey?: unknown } } | undefined)?.auth?.apiKey;
+				return typeof key === "string" && key ? key : undefined;
+			},
+		},
+		quota: (signal) => poolManager.getCurrentModelLimits(ctx, true, signal, provider),
+	};
 }
 
 /**
@@ -3123,16 +3150,18 @@ class PoolManager {
 		return readings;
 	}
 
-	async getCurrentModelLimits(ctx: ExtensionContext, refresh = false, signal = ctx.signal) {
+	async getCurrentModelLimits(ctx: ExtensionContext, refresh = false, signal = ctx.signal, provider?: string) {
+		// mine/codex-image (Ops #1092): `provider` reads another account (a Claude chat asking for openai-codex).
+		const model: { provider: string; id?: string } | undefined = limitsTarget(ctx.model, provider);
+		const override = model !== ctx.model;
 		// Retire older selector snapshots; only multi-pass-limits owns the quota footer.
-		ctx.ui.setStatus("multi-pass-quota", undefined);
-		const model = ctx.model;
-		const generation = ++this.limitsGeneration;
+		if (!override) ctx.ui.setStatus("multi-pass-quota", undefined);
+		const generation = override ? this.limitsGeneration : ++this.limitsGeneration;
 		if (model && getBaseProvider(model.provider) === "anthropic") {
 			const key = this.quotaKey(ctx, model.provider);
-			const report = anthropicModelLimits(this.quotaRouter.state(key), model.provider, model.id);
+			const report = anthropicModelLimits(this.quotaRouter.state(key), model.provider, model.id ?? "");
 			if (!key) Object.assign(report, unavailableLimits("Subscription quota requires OAuth; API-key limits are separate.", true));
-			if (!signal?.aborted) ctx.ui.setStatus("multi-pass-limits", formatModelLimits(report));
+			if (!override && !signal?.aborted) ctx.ui.setStatus("multi-pass-limits", formatModelLimits(report));
 			return report;
 		}
 		const report = await this.modelLimits.get(model, async (providerName, querySignal) => {
@@ -3149,7 +3178,7 @@ class PoolManager {
 				? "Authentication is missing or expired; log in again."
 				: "The quota check returned no usable limit data.");
 		}, { refresh, signal });
-		if (!signal?.aborted && generation === this.limitsGeneration
+		if (!override && !signal?.aborted && generation === this.limitsGeneration
 			&& ctx.model?.provider === model?.provider && ctx.model?.id === model?.id) {
 			ctx.ui.setStatus("multi-pass-limits", formatModelLimits(report));
 		}
@@ -6589,14 +6618,17 @@ export default function multiSub(pi: ExtensionAPI) {
 		label: "Current Model Limits",
 		description: "Check subscription quota and reset times for the active model/account. Reports scope, checkedAt, cached status, and unavailable/unsupported providers explicitly. Never equate local token usage with remaining subscription quota.",
 		promptSnippet: "Check the current model/account's remaining subscription quota and reset times",
-		parameters: Type.Object({ refresh: Type.Optional(Type.Boolean({ description: "Fetch queryable quota (default true), or read the latest passive Anthropic observation. False allows a 60-second query cache. Never sends model probes." })) }),
-		async execute(_toolCallId, { refresh = true }, signal, _onUpdate, ctx) {
+		parameters: Type.Object({ refresh: Type.Optional(Type.Boolean({ description: "Fetch queryable quota (default true), or read the latest passive Anthropic observation. False allows a 60-second query cache. Never sends model probes." })),
+			provider: Type.Optional(Type.String({ description: "Read another signed-in account's quota, e.g. \"openai-codex\" (default: this chat's provider). Does not switch the chat." })) }),
+		async execute(_toolCallId, { refresh = true, provider }, signal, _onUpdate, ctx) {
 			// mine/reset-countdown:每个窗口带上 "resetsIn" / "resetsInSeconds"，
 			// 免得调用方自己拿 UTC 时间戳去减当前时间。
-			const report = withResetCountdown(await poolManager.getCurrentModelLimits(ctx, refresh, signal));
+			const report = withResetCountdown(await poolManager.getCurrentModelLimits(ctx, refresh, signal, provider));
 			return { content: [{ type: "text", text: JSON.stringify(report, null, 2) }], details: report };
 		},
 	});
+	// mine/codex-image: gpt-image-2 through the openai-codex ChatGPT sign-in, next to Antigravity's generate_image.
+	pi.registerTool(codexImageTool(Type, (ctx: ExtensionContext) => codexImageHost(ctx, poolManager)));
 
 	// Register /subs command
 	pi.registerCommand("subs", {

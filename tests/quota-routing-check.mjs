@@ -19,6 +19,7 @@ import * as signin from "../extensions/mine/signin-failover.ts";
 import * as envAllowed from "../extensions/mine/env-allowed-subs.ts";
 import * as fallbackReturn from "../extensions/mine/fallback-return.ts";
 import * as poolModels from "../extensions/mine/pool-models.ts";
+import * as codexImage from "../extensions/mine/codex-image.ts";
 import { isRetryableAssistantError } from "./support/pi-retry-classifier.mjs";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -191,7 +192,7 @@ try {
   const production = runInNewContext(`${executable}\n;({multiSub});`, {
     ...fs, ...path, ...qs, ...policy, ...routing, ...anthropic, ...limits, ...reset, ...fallback, ...countdown, ...subsLimits, ...refusal, ...signin, ...envAllowed, ...fallbackReturn,
     ...poolModels, isRetryableAssistantError,
-    Type: { Object: p => p, Optional: p => p, Boolean: () => ({}) }, getAgentDir: () => temp,
+    Type: { Object: p => p, Optional: p => p, Boolean: () => ({}), String: () => ({}) }, ...codexImage, getAgentDir: () => temp,
     builtinProviders: () => [], getModels: () => ["model-alpha", "model-beta", "model-gamma"].map(id => ({ id })),
     process: { env: {} }, Buffer, URL, Headers, AbortController, AbortSignal, Date, console,
     fetch: async (url, options) => {

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
-  CurrentModelLimits, codexModelLimits, googleModelLimits, unavailableLimits, formatModelLimits,
+  CurrentModelLimits, codexModelLimits, googleModelLimits, unavailableLimits, formatModelLimits, limitsTarget,
 } from "../extensions/mine/current-model-limits.ts";
 
 const data = codexModelLimits({ limited: false, weekly: { usedPercent: 37, resetAt: 1789816415 } });
@@ -82,4 +83,28 @@ await cancelling.get(current, check);
 assert.equal(checks, before + 1, "late result cannot repopulate cancelled cache");
 assert.equal((await cache.get(undefined, check)).model, null);
 assert.match(formatModelLimits({ ...unsupported, ...google }), /quota buckets/);
-console.log("current-model-limits: scoping, safe output, cache, footer, deadlines and cancellation passed");
+
+// Ops #1092: current_model_limits({ provider: "openai-codex" }) reads another account's quota from any chat
+// (a Design chat on Claude), without moving the chat or touching its footer.
+const claude = { provider: "anthropic", id: "claude-opus-5-5" };
+assert.equal(limitsTarget(claude), claude, "no provider: the chat's own model");
+assert.equal(limitsTarget(claude, "anthropic"), claude, "same provider keeps the model id");
+assert.deepEqual(limitsTarget(claude, "openai-codex"), { provider: "openai-codex" });
+assert.deepEqual(limitsTarget(undefined, "openai-codex"), { provider: "openai-codex" });
+for (const bad of ["", "../auth", "OpenAI Codex", "x".repeat(80)]) assert.throws(() => limitsTarget(claude, bad), /provider/);
+const byProvider = new CurrentModelLimits();
+let asked;
+const other = await byProvider.get(limitsTarget(claude, "openai-codex"), async (provider) => { asked = provider; return data; }, { refresh: true });
+assert.equal(asked, "openai-codex");
+assert.equal(other.provider, "openai-codex");
+assert.equal(other.model, null);
+assert.equal(other.windows[0].name, "7d");
+const multiSub = readFileSync(new URL("../extensions/multi-sub.ts", import.meta.url), "utf8");
+const toolAt = multiSub.indexOf('name: "current_model_limits"');
+const toolSource = multiSub.slice(toolAt, toolAt + 1600);
+assert.match(toolSource, /provider: Type\.Optional\(Type\.String\(/, "tool takes an optional provider");
+assert.match(toolSource, /getCurrentModelLimits\(ctx, refresh, signal, provider\)/, "provider reaches the check");
+const getter = multiSub.slice(multiSub.indexOf("async getCurrentModelLimits("), multiSub.indexOf("async getCurrentModelLimits(") + 2400);
+assert.match(getter, /limitsTarget\(ctx\.model, provider\)/);
+assert.match(getter, /if \(!override\)/, "another provider's reading never repaints this chat's footer");
+console.log("current-model-limits: scoping, safe output, cache, footer, deadlines, cancellation and provider override passed");

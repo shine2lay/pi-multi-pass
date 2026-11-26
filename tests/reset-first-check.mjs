@@ -19,6 +19,7 @@ import * as signin from "../extensions/mine/signin-failover.ts";
 import * as envAllowed from "../extensions/mine/env-allowed-subs.ts";
 import * as fallbackReturn from "../extensions/mine/fallback-return.ts";
 import * as poolModels from "../extensions/mine/pool-models.ts";
+import * as codexImage from "../extensions/mine/codex-image.ts";
 import { isRetryableAssistantError } from "./support/pi-retry-classifier.mjs";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -120,7 +121,8 @@ try {
   const exports = runInNewContext(`${executable}\n;({ multiSub, PoolManager });`, {
     ...fs, ...path, ...modelFallback, ...reset, ...limits, ...quotaState, ...quotaPolicy, ...quotaRouting, ...anthropicQuota,
     ...resetCountdown, ...subsLimits, ...refusal, ...signin, ...envAllowed, ...fallbackReturn, ...poolModels, isRetryableAssistantError,
-    Type: { Object: (properties) => ({ type: "object", properties }), Boolean: () => ({ type: "boolean" }), Optional: (schema) => schema },
+    Type: { Object: (properties) => ({ type: "object", properties }), Boolean: () => ({ type: "boolean" }), Optional: (schema) => schema,
+      String: (options) => ({ type: "string", ...options }) }, ...codexImage,
     getAgentDir: () => temp, builtinProviders: () => [],
     getModels: () => ["claude-fable-5-1", "claude-opus-5", modelId, "gpt-5.5"].map((id) => ({ id })),
     process: { env: {} }, Buffer, URL, Headers, AbortController, AbortSignal, console,

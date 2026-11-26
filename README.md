@@ -26,6 +26,8 @@ pi install git:github.com/hjanuschka/pi-multi-pass
 - **Smarter retries**: Preserve failover progress across internal replay retries
 - **Project affinity**: Restrict which subs/pools/chains are used per project
 - **TUI management**: `/subs`, `/pool`, and `/mp-preset` commands -- no config files needed
+- **ChatGPT images (fork)**: `generate_codex_image` makes `gpt-image-2` images through the
+  `openai-codex` ChatGPT sign-in, no API key ([details](docs/patches/codex-image.md))
 - **Labels**: Tag subscriptions (e.g. "work", "personal")
 - **Live model catalogs**: Subscription providers mirror the base provider's
   merged model catalog (static builtin + pi.dev remote overlay from

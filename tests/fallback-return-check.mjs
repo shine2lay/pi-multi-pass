@@ -28,6 +28,7 @@ import * as subsLimits from "../extensions/mine/subs-limits.ts";
 import * as envAllowed from "../extensions/mine/env-allowed-subs.ts";
 import * as antigravityLimits from "../extensions/mine/antigravity-limits.ts";
 import * as poolModels from "../extensions/mine/pool-models.ts";
+import * as codexImage from "../extensions/mine/codex-image.ts";
 import { isRetryableAssistantError } from "./support/pi-retry-classifier.mjs";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -118,7 +119,7 @@ async function world({ room, start, startModel, fallbackFlag = true, poolFields,
 			...fs, ...path, ...signin, ...refusal, ...quotaState, ...accountPolicy, ...quotaRouting, ...anthropicQuota,
 			...limits, ...reset, ...modelFallback, ...countdown, ...subsLimits, ...envAllowed, ...returnMod, ...antigravityLimits,
 			...poolModels, isRetryableAssistantError,
-			Type: { Object: p => p, Optional: p => p, Boolean: () => ({}) }, getAgentDir: () => temp,
+			Type: { Object: p => p, Optional: p => p, Boolean: () => ({}), String: () => ({}) }, ...codexImage, getAgentDir: () => temp,
 			readStoredCredential: (provider) => creds[provider],
 			builtinProviders: () => [], getModels: () => [{ id: CLAUDE }, { id: SOL }, { id: ARGON }],
 			process: { env: {}, pid: process.pid }, Buffer, URL, Headers, AbortController, AbortSignal, Date, console,

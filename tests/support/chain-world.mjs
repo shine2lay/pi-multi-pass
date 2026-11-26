@@ -29,6 +29,7 @@ import * as subsLimits from "../../extensions/mine/subs-limits.ts";
 import * as envAllowed from "../../extensions/mine/env-allowed-subs.ts";
 import * as antigravityLimits from "../../extensions/mine/antigravity-limits.ts";
 import * as poolModels from "../../extensions/mine/pool-models.ts";
+import * as codexImage from "../../extensions/mine/codex-image.ts";
 import { isRetryableAssistantError } from "./pi-retry-classifier.mjs";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -134,7 +135,7 @@ export async function chainFolder({ sources, config, quotaMembers, builtin, regi
 			...fs, ...path, ...signin, ...refusal, ...quotaState, ...accountPolicy, ...quotaRouting, ...anthropicQuota,
 			...limits, ...reset, ...modelFallback, ...countdown, ...subsLimits, ...envAllowed, ...sources.returnMod, ...antigravityLimits,
 			...(sources.poolModelsMod ?? poolModels), isRetryableAssistantError,
-			Type: { Object: p => p, Optional: p => p, Boolean: () => ({}) }, getAgentDir: () => temp,
+			Type: { Object: p => p, Optional: p => p, Boolean: () => ({}), String: () => ({}) }, ...codexImage, getAgentDir: () => temp,
 			readStoredCredential: (provider) => creds[provider],
 			builtinProviders: () => [], getModels: (provider) => (builtin[provider] ?? []).map((id) => ({ provider, id })),
 			process: { env: {}, pid: process.pid }, Buffer, URL, Headers, AbortController, AbortSignal, Date,

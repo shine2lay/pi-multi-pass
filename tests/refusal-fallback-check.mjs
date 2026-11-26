@@ -20,6 +20,7 @@ import * as subsLimits from "../extensions/mine/subs-limits.ts";
 import * as envAllowed from "../extensions/mine/env-allowed-subs.ts";
 import * as fallbackReturn from "../extensions/mine/fallback-return.ts";
 import * as poolModels from "../extensions/mine/pool-models.ts";
+import * as codexImage from "../extensions/mine/codex-image.ts";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const refusalError = "This request triggered restrictions on violative cyber content and was blocked under Anthropic's Usage Policy. To learn more, see https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback.";
@@ -201,7 +202,7 @@ try {
       const production = runInNewContext(`${executable}\n;({multiSub, loadEffectiveConfig, normalizeMultiPassConfig});`, {
         ...fs, ...path, ...refusal, ...signin, ...quotaState, ...accountPolicy, ...quotaRouting, ...anthropicQuota,
         ...limits, ...reset, ...fallback, ...countdown, ...subsLimits, ...envAllowed, ...fallbackReturn, ...poolModels,
-        Type: { Object: p => p, Optional: p => p, Boolean: () => ({}) }, getAgentDir: () => temp,
+        Type: { Object: p => p, Optional: p => p, Boolean: () => ({}), String: () => ({}) }, ...codexImage, getAgentDir: () => temp,
         builtinProviders: () => [], getModels: () => [{ id: source.id }, { id: target.id }],
         process: { env: {} }, Buffer, URL, Headers, AbortController, AbortSignal, Date, console,
         fetch: globalThis.fetch,

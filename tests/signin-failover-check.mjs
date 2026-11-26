@@ -25,6 +25,7 @@ import * as subsLimits from "../extensions/mine/subs-limits.ts";
 import * as envAllowed from "../extensions/mine/env-allowed-subs.ts";
 import * as fallbackReturn from "../extensions/mine/fallback-return.ts";
 import * as poolModels from "../extensions/mine/pool-models.ts";
+import * as codexImage from "../extensions/mine/codex-image.ts";
 import { isRetryableAssistantError } from "./support/pi-retry-classifier.mjs";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -151,7 +152,7 @@ try {
 			const production = runInNewContext(`${executable}\n;({multiSub, formatPoolStatusLines});`, {
 				...fs, ...path, ...signin, ...refusal, ...quotaState, ...accountPolicy, ...quotaRouting, ...anthropicQuota,
 				...limits, ...reset, ...fallback, ...countdown, ...subsLimits, ...envAllowed, ...fallbackReturn, ...poolModels, isRetryableAssistantError,
-				Type: { Object: p => p, Optional: p => p, Boolean: () => ({}) }, getAgentDir: () => temp,
+				Type: { Object: p => p, Optional: p => p, Boolean: () => ({}), String: () => ({}) }, ...codexImage, getAgentDir: () => temp,
 				readStoredCredential: (provider) => creds[provider],
 				builtinProviders: () => [], getModels: () => [model],
 				process: { env: {}, pid: process.pid }, Buffer, URL, Headers, AbortController, AbortSignal, Date, console,

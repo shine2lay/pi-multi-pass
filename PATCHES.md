@@ -136,6 +136,9 @@ These are historical removed paths, not live source references.
 ### row-failover  ·  status: local
 [Complete entry](docs/patches/row-failover.md).
 
+### codex-image  ·  status: local
+[Complete entry](docs/patches/codex-image.md).
+
 ### qa-testing-page  ·  status: local (never upstream)
 **Why:** the owner's testing standard (QA #156, 2026-11-14): every repo carries one testing page that
 QA's `test-check` reads. QA owns the page, the quarantine list and the miss log; Ops keeps the page's

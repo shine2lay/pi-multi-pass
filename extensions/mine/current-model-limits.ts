@@ -91,6 +91,18 @@ export function formatModelLimits(report: ModelLimitsReport, now = Date.now()): 
 	return `${label} (${scope}): ${windows.join(" | ")}${report.limited ? " | limited" : ""}${observation}${report.stale ? " (stale)" : ""}`;
 }
 
+/** Ops #1092: whose quota current_model_limits reads. No provider: the chat's own model. Another provider
+ *  (a Claude chat asking for "openai-codex") is read without a model id; the chat itself never moves. */
+export function limitsTarget<M extends { provider: string; id?: string }>(
+	model: M | undefined, provider?: string,
+): M | { provider: string } | undefined {
+	if (provider === undefined) return model;
+	if (typeof provider !== "string" || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(provider)) {
+		throw new Error("provider must be a pi provider id such as \"openai-codex\" or \"anthropic-2\".");
+	}
+	return model?.provider === provider ? model : { provider };
+}
+
 /** Per-session, credential-free snapshots. No polling timers or automatic model requests. */
 export class CurrentModelLimits {
 	private cache = new Map<string, { data: ModelLimitsData; checkedAt: number }>();
@@ -110,7 +122,7 @@ export class CurrentModelLimits {
 	}
 
 	async get(
-		model: { provider: string; id: string } | undefined,
+		model: { provider: string; id?: string } | undefined,
 		check: (provider: string, signal: AbortSignal) => Promise<ModelLimitsData>,
 		options: { refresh?: boolean; signal?: AbortSignal } = {},
 	): Promise<ModelLimitsReport> {
