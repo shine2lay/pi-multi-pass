@@ -272,6 +272,10 @@ try {
   await pi.setModel({ provider: x, id: "model-gamma" });
   assert.equal(model.provider, x, "keep intentional account selection despite disabled overlapping pool");
   assert.doesNotMatch(JSON.stringify([...status, notices]), /PRIVATE/);
+  // Shine 2026-11-28: "can you remove the info alerts like [pool:claude-real] weekly-first selected anthropic-2; ...
+  // i dont need them". Quota routing still chose an account above (Codex y); its explanation stays in the trace only.
+  assert.ok(chosen.includes(y), "quota routing selected an account in this run");
+  assert.deepEqual(notices.filter(n => /^\[pool:[^\]]+\] (weekly-first selected|recovery check chose)/.test(n)), [], "no info notice for quota routing");
   assert.deepEqual([...status.keys()].filter(k => k.startsWith("multi-pass-") && k !== "multi-pass"), ["multi-pass-limits"]);
   await emit("session_shutdown");
   console.log("quota-routing: passive OAuth capture, strict scopes, persistence, sticky failover, recovery, manual override and production hooks passed");

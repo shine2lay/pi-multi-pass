@@ -64,3 +64,9 @@ fail closed. No predictive burn-rate forecasting, threshold-warning history, or 
 recovery is implemented by this patch.
 **Compat:** upstream ignores optional `quotaRouting`; existing strategies/configs continue to work.
 `/reload` activates the hook. One normal Anthropic OAuth response can populate that account's meter.
+**Quiet selection notices (2026-11-28):** Shine: "can you remove the info alerts like [pool:claude-real]
+weekly-first selected anthropic-2; usable weekly reset first, then five-hour reset/headroom; unknown quota
+retains eligible order i dont need them". The quota-routing host's `report` now writes the routing trace only
+(no `ui.notify`): selection and recovery explanations no longer appear in chats. Warnings from reset-first keep
+their notices. Proof: `tests/quota-routing-check.mjs` asserts a routed selection leaves no such notice (failed
+before the change). Undo: revert the commit and reinstall.

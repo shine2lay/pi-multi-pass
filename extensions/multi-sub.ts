@@ -3021,7 +3021,8 @@ class PoolManager {
 				const model = ctx.modelRegistry.find(provider, modelId);
 				return model ? this.resetFirst.switchModel(model, () => this.pi.setModel(model)) : false;
 			},
-			report: (message) => { this.recordTrace(message); ctx.ui.notify(message, "info"); },
+			// Trace only (Shine 2026-11-28: "remove the info alerts like [pool:claude-real] weekly-first selected ... i dont need them").
+			report: (message) => { this.recordTrace(message); },
 			signal: ctx.signal,
 		};
 	}
